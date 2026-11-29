@@ -36,3 +36,5 @@
 - Never commit real deployment domains, tenant identifiers, resource IDs, email addresses, private project names, internal documentation URLs, real business data, tokens or credentials. Use reserved example domains and fictional fixtures. Vendor and platform names required by the implementation are allowed.
 - Keep deployment configuration in private build/runtime variables; generated Wrangler configuration is ignored and must never be committed. Never print build configuration, secret values or real tenant identifiers to build logs. Do not copy production data into tests.
 - Run repository hygiene checks and secret scanning before every push; inspect Git history separately. Do not rewrite shared refs or rotate vault keys without an approved recovery plan.
+
+- Legacy quota recovery requires explicit operator confirmation of delivery evidence and a matching QUOTA_RECOVERY_DAY; one final attempt only. New terminal rejections and uncertain sends are excluded.

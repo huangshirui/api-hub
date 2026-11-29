@@ -154,3 +154,5 @@ Cron `*/15 * * * *` is in wrangler.jsonc; edit there to change. Native EMAIL bin
 
 ### Quota email reliability
 Only explicit rate-limit or onboarding-not-ready errors are retried on later cron runs, at most three attempts per provider/day. Unknown or ambiguous outcomes are not retried; accepted messages are not proof of inbox delivery. Legacy failed rows remain terminal until individually reconciled. Logs contain allowlisted error codes only.
+
+Optional runtime `QUOTA_RECOVERY_DAY` (YYYY-MM-DD): explicitly allow one final attempt for legacy failed notifications on that usage day only, after operator checks delivery evidence. New terminal rejections, uncertain sends and sent notifications are never recovered by this switch. Remove after use. Preview never sends real mail.

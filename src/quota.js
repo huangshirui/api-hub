@@ -10,11 +10,11 @@ export function quotaSummary(store,day){
  WHERE p.enabled=1 AND json_type(p.config,'$.dailyQuota')='integer' AND json_extract(p.config,'$.dailyQuota') BETWEEN 1 AND ? ORDER BY p.id`,day,MAX_DAILY_QUOTA).map(x=>({...x,level:quotaLevel(x.attempts,x.dailyQuota)}));
 }
 // Reserve before external I/O. Never blindly retry an ambiguous send.
-export function claimQuota(store,day){
+export function claimQuota(store,day,recoverLegacy=false){
  const candidates=quotaSummary(store,day).filter(x=>x.level);
  const claimed=[];
  for(const x of candidates){
-  const row=store.one("INSERT INTO quota_notifications(day,provider,status) VALUES(?,?,'claimed') ON CONFLICT(day,provider) DO UPDATE SET status=CASE status WHEN 'retry1' THEN 'claimed2' WHEN 'retry2' THEN 'claimed3' ELSE status END WHERE status IN ('retry1','retry2') RETURNING provider,status",day,x.id);
+  const row=store.one("INSERT INTO quota_notifications(day,provider,status) VALUES(?,?,'claimed') ON CONFLICT(day,provider) DO UPDATE SET status=CASE status WHEN 'retry1' THEN 'claimed2' WHEN 'retry2' THEN 'claimed3' WHEN 'failed' THEN 'claimed3' ELSE status END WHERE status IN ('retry1','retry2') OR (status='failed' AND ?=1) RETURNING provider,status",day,x.id,recoverLegacy?1:0);
   if(row)claimed.push({...x,attempt:row.status==='claimed3'?3:row.status==='claimed2'?2:1});
  }
  return claimed;
@@ -33,7 +33,7 @@ export async function checkQuota(env,store,now=Date.now()){
  if(!mail){console.warn('api_hub_quota_email_config_missing');return {status:'not_configured'}}
  let origin;try{const u=new URL(env.PUBLIC_BASE_URL);if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error();origin=u.origin}catch{console.warn('api_hub_quota_url_config_missing');return {status:'not_configured'}}
  const day=usageDay(env,now),zone=usageZone(env);
- const {items}=await store('quota_claim',{day});
+ const {items}=await store('quota_claim',{day,recoverLegacy:env.QUOTA_RECOVERY_DAY===day});
  if(!Array.isArray(items))throw Error('quota claim failed');
  if(!items.length)return {status:'idle'};
  let status='uncertain',retry=false;
