@@ -14,8 +14,8 @@ export function claimQuota(store,day){
  const candidates=quotaSummary(store,day).filter(x=>x.level);
  const claimed=[];
  for(const x of candidates){
-  const row=store.one("INSERT INTO quota_notifications(day,provider,status) VALUES(?,?,'claimed') ON CONFLICT(day,provider) DO NOTHING RETURNING provider",day,x.id);
-  if(row)claimed.push(x);
+  const row=store.one("INSERT INTO quota_notifications(day,provider,status) VALUES(?,?,'claimed') ON CONFLICT(day,provider) DO UPDATE SET status=CASE status WHEN 'retry1' THEN 'claimed2' WHEN 'retry2' THEN 'claimed3' ELSE status END WHERE status IN ('retry1','retry2') RETURNING provider,status",day,x.id);
+  if(row)claimed.push({...x,attempt:row.status==='claimed3'?3:row.status==='claimed2'?2:1});
  }
  return claimed;
 }
@@ -25,6 +25,9 @@ export function mailSettings(env){
  const to=[...new Set((typeof env.ADMIN_EMAILS==='string'?env.ADMIN_EMAILS:'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean))];
  return emailOk(from)&&to.length&&to.length<=50&&to.every(emailOk)&&typeof env.EMAIL?.send==='function'?{from,to}:null;
 }
+const retryCodes=new Set(['E_RATE_LIMIT_EXCEEDED','E_EMAIL_SENDING_NOT_READY']);
+const knownCodes=new Set([...retryCodes,'E_VALIDATION_ERROR','E_FIELD_MISSING','E_TOO_MANY_RECIPIENTS','E_SENDER_NOT_VERIFIED','E_SENDER_DOMAIN_NOT_AVAILABLE','E_SENDER_DOMAIN_NOT_CONFIGURED','E_RECIPIENT_NOT_ALLOWED','E_RECIPIENT_PLAN_RESTRICTED','E_RECIPIENT_SUPPRESSED','E_ACCOUNT_SUSPENDED','E_CONTENT_TOO_LARGE','E_DELIVERY_FAILED','E_DAILY_LIMIT_EXCEEDED','E_INTERNAL_SERVER_ERROR']);
+export function mailError(e){const code=knownCodes.has(e?.code)?e.code:e instanceof TypeError?'invalid_arguments':'unknown_error';return {code,retry:retryCodes.has(code),uncertain:['unknown_error','E_INTERNAL_SERVER_ERROR','E_DELIVERY_FAILED'].includes(code)}}
 export async function checkQuota(env,store,now=Date.now()){
  const mail=mailSettings(env);
  if(!mail){console.warn('api_hub_quota_email_config_missing');return {status:'not_configured'}}
@@ -33,12 +36,12 @@ export async function checkQuota(env,store,now=Date.now()){
  const {items}=await store('quota_claim',{day});
  if(!Array.isArray(items))throw Error('quota claim failed');
  if(!items.length)return {status:'idle'};
- let status='failed';
+ let status='uncertain',retry=false;
  try{
   const lines=items.map(x=>x.name+' ('+x.id+')：'+x.attempts+' / '+x.dailyQuota+' 次，'+(x.attempts/x.dailyQuota*100).toFixed(1)+'%，'+(x.level==='reached'?'已达到额度':'接近额度')+'\n'+origin+'/?provider='+encodeURIComponent(x.id));
   const result=await env.EMAIL.send({from:mail.from,to:mail.to,subject:'[API Hub] 每日额度提醒',text:['统计日：'+day+' · '+zone,...lines,'仅统计 API Hub 应用实际发起的上游请求，包含失败；参考额度不会限制调用。'].join('\n')});
-  status=typeof result?.messageId==='string'&&result.messageId?'sent':'failed';
- }catch{console.warn('api_hub_quota_email_failed')}
- await store('quota_finish',{day,ids:items.map(x=>x.id),status});
+  status=typeof result?.messageId==='string'&&result.messageId?'sent':'uncertain';
+ }catch(e){const f=mailError(e);retry=f.retry;status=f.uncertain?'uncertain':'failed';console.warn('api_hub_quota_email_failed',f.code)}
+ await store('quota_finish',{day,ids:items.map(x=>x.id),status,retry});
  return {status,count:items.length};
 }

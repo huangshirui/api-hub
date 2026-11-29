@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {usageDay,shiftDay,usageZone} from '../src/usage-time.js';
-import {validQuota,quotaLevel,checkQuota,mailSettings} from '../src/quota.js';
+import {validQuota,quotaLevel,checkQuota,mailSettings,mailError} from '../src/quota.js';
 import {APIHubStore} from '../src/store.js';
 import {providerInput} from '../src/admin-provider.js';
 import worker from '../src/index.js';
@@ -45,8 +45,10 @@ test('scheduled check sends only once after claim, combines items, missing confi
  const cfg={...env,PUBLIC_BASE_URL:'https://hub.example.com',ADMIN_EMAILS:'A@example.com, b@example.com,a@example.com',EMAIL_FROM:'hub@example.com',EMAIL:{send:async x=>{sent.push(x);return {messageId:'mock'}}}};
  assert.equal(mailSettings(cfg).to.length,2);assert.equal((await checkQuota({},store)).status,'not_configured');assert.equal(calls.length,0);
  assert.equal((await checkQuota(cfg,store,Date.parse('2026-11-28T16:00:00Z'))).status,'sent');assert.equal(sent.length,1);assert.match(sent[0].text,/https:\/\/hub\.example\.com\/\?provider=a/);assert.match(sent[0].text,/A \(a\).*80/);assert.match(sent[0].text,/B \(b\).*12/);assert.equal(calls[0][1].day,'2026-11-29');assert.equal(calls[1][1].status,'sent');
- assert.equal((await checkQuota({...cfg,EMAIL:{send:async()=>{throw Error('mock failure')}}},store)).status,'failed');assert.equal(calls.at(-1)[1].status,'failed');
+ assert.equal((await checkQuota({...cfg,EMAIL:{send:async()=>{throw Error('mock failure')}}},store)).status,'uncertain');assert.equal(calls.at(-1)[1].status,'uncertain');
  let p;await worker.scheduled({}, {},{waitUntil:x=>p=x});await p;
 });
 
 test('mail sender and public URL must be explicitly configured, never guessed',async()=>{let calls=0;const store=async()=>{calls++;throw Error('unexpected claim')};const env={ADMIN_EMAILS:'admin@example.com',PUBLIC_BASE_URL:'https://hub.example.com',EMAIL:{send:async()=>{throw Error('unexpected email')}}};for(const patch of [{},{EMAIL_FROM:''},{EMAIL_FROM:'invalid'},{EMAIL_FROM:'hub@example.com',PUBLIC_BASE_URL:undefined},{EMAIL_FROM:'hub@example.com',PUBLIC_BASE_URL:'http://hub.example.com'}])assert.equal((await checkQuota({...env,...patch},store)).status,'not_configured');assert.equal(calls,0);assert.equal(mailSettings({...env,EMAIL_FROM:'alerts@example.org'}).from,'alerts@example.org');});
+
+test('bounded retries only for explicit rejection; legacy failure is not blindly replayed',()=>{const s=dbStore(),day='2026-11-29';s.run('provider_save',{id:'x',name:'X',base:'https://example.com',config:{dailyQuota:1},cipher:'synthetic',enabled:true});s.run('record_usage',{day,provider:'x',app:'a',ok:true});for(let i=1;i<=3;i++){assert.equal(s.run('quota_claim',{day}).items[0].attempt,i);assert.equal(s.run('quota_claim',{day}).items.length,0);s.run('quota_finish',{day,ids:['x'],status:'failed',retry:true});}assert.equal(s.run('quota_claim',{day}).items.length,0);assert.equal(mailError({code:'E_RATE_LIMIT_EXCEEDED'}).retry,true);assert.equal(mailError({code:'E_RECIPIENT_PLAN_RESTRICTED'}).retry,false);assert.equal(mailError(Error('private detail')).uncertain,true);});
