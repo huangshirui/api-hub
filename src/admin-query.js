@@ -26,7 +26,7 @@ export function parseListQuery(url,kind){
  if(search.length>200||!['all','enabled','disabled'].includes(status)||!Object.hasOwn(sorts,sort)||!['asc','desc'].includes(dir)||!['all','granted','ungranted'].includes(grant)||!['all','none','query','header','bearer','basic','custom','unknown'].includes(mode)||related&&!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(related)||grant!=='all'&&!related||kind==='apps'&&(tags.length||mode!=='all'))throw Error('invalid query');
  return {search,status,sort,dir,related,grant,mode,tags,page:number('page',1,1000000),size:number('size',20,100)};
 }
-const counts='COALESCE(SUM(attempts),0) AS attempts,COALESCE(SUM(ok),0) AS ok,COALESCE(SUM(failed),0) AS failed';
+const counts='COALESCE(SUM(attempts),0) AS attempts,COALESCE(SUM(ok),0) AS ok,COALESCE(SUM(failed),0) AS failed,COALESCE(SUM(timed),0) AS timed,COALESCE(SUM(gateway_ms),0) AS gateway_ms,COALESCE(SUM(upstream_ms),0) AS upstream_ms,COALESCE(SUM(total_ms),0) AS total_ms,COALESCE(MAX(gateway_max_ms),0) AS gateway_max_ms,COALESCE(MAX(upstream_max_ms),0) AS upstream_max_ms,COALESCE(MAX(total_max_ms),0) AS total_max_ms';
 function usage(store,kind,id){
  const today=usageDay(store.env),since=shiftDay(today,-29),column=kind==='providers'?'provider':'app';
  const where=' WHERE day>=? AND day<=?'+(id?' AND '+column+'=?':'');

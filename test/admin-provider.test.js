@@ -16,7 +16,7 @@ test('provider input reports fields and vault failure independently',async()=>{
 });
 test('draft test injects provider credential without writes, redacts echoes and reports HTTP/business separately',async()=>{
  let calls=0;const r=await testProvider(req,env,never,async(u,i)=>{calls++;assert.equal(u.origin,'https://api.example.com');assert.equal(u.searchParams.get('key'),'fake-secret-123456');assert.equal(u.searchParams.get('city'),'310112');assert.equal(i.redirect,'manual');return Response.json({status:'0',info:'bad key fake-secret-123456'},{headers:{'x-ratelimit-remaining':'2','set-cookie':'secret=1'}})});
- assert.equal(calls,1);assert.equal(r.status,200);assert.equal(r.httpOk,true);assert.match(r.body,/"status":"0"/);assert.match(r.body,/\[REDACTED\]/);assert.ok(!JSON.stringify(r).includes('fake-secret'));assert.ok(!JSON.stringify(r).includes('set-cookie'));
+ assert.equal(calls,1);assert.equal(r.status,200);assert.equal(r.timing.total,r.timing.gateway+r.timing.upstream);assert.ok(r.timing.body>=0);assert.equal(r.httpOk,true);assert.match(r.body,/"status":"0"/);assert.match(r.body,/\[REDACTED\]/);assert.ok(!JSON.stringify(r).includes('fake-secret'));assert.ok(!JSON.stringify(r).includes('set-cookie'));
 });
 test('saved test reads internal ciphertext, blocks changed destination and bad auth',async()=>{
  const p=await providerSave(draft,env);let reads=0;const store=async(op,d)=>{assert.equal(op,'provider_test_get');assert.equal(d.id,'demo');reads++;return p;};

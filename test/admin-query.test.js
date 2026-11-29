@@ -10,7 +10,7 @@ const origin='https://hub.example.com';
 const ctx={access:{aud:'aud',getIdentity:async()=>({email:'admin@example.com'})},waitUntil(){}};
 function fixture(){
  const db=new DatabaseSync(':memory:');let alarm=null;
- const sql={exec(q,...p){if(q.includes('CREATE TABLE')){db.exec(q);return {toArray:()=>[]}}const st=db.prepare(q);return {toArray:()=>/^SELECT/i.test(q)?st.all(...p):(st.run(...p),[])}}};
+ const sql={exec(q,...p){if(q.includes('CREATE TABLE')){db.exec(q);return {toArray:()=>[]}}const st=db.prepare(q);return {toArray:()=>/^(SELECT|PRAGMA)/i.test(q)?st.all(...p):(st.run(...p),[])}}};
  const storage={sql,async getAlarm(){return alarm},async setAlarm(t){alarm=t},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}};
  const env={ACCESS_AUD:'aud',ADMIN_EMAILS:'admin@example.com',VAULT_MASTER_KEY:b64(crypto.getRandomValues(new Uint8Array(32))),CONFIG:{put:async()=>{}}};
  const s=new APIHubStore({id:'test',storage,blockConcurrencyWhile:fn=>fn()},env);

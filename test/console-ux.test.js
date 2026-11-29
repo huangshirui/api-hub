@@ -11,7 +11,7 @@ test('shared UI baseline: single header, Lucide, controls and compact copy',()=>
  assert.match(CONSOLE,/\.select-shell>\.icon\{[^}]*right:12px/);
  assert.match(CONSOLE,/--control:36px/);
  assert.match(CONSOLE,/--control:44px/);
- assert.match(CONSOLE,/V0\.2\.5/);
+ assert.match(CONSOLE,/V0\.2\.6/);
  assert.doesNotMatch(CONSOLE,/管理外部 API 服务、凭证与访问授权。|管理调用 API Hub 的应用及其访问权限。/);
  assert.doesNotThrow(()=>new Function(CONSOLE.split('<script>')[1].split('</script>')[0]));
 });
@@ -82,3 +82,5 @@ test('all fourteen-day usage charts display newest date first, including zero da
  assert.match(CONSOLE,/usageChart\(u\)/);
  assert.match(CONSOLE,/usageChart\(u,14,p\?i\.config\.dailyQuota:null\)/);
 });
+
+test('performance stats and tester share timing data',()=>{assert.match(CONSOLE,/function timingPanel/);assert.match(CONSOLE,/timingPanel\(u\)/);assert.match(CONSOLE,/testTiming\(r\.timing,r\.serverTiming\)/);assert.match(CONSOLE,/r\.headers\.get\('server-timing'\)/)});

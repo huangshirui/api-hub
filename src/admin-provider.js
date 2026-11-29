@@ -1,3 +1,4 @@
+import {timing} from './timing.js';
 import {baseUrl,idOk,pathOk,matchesPath,targetUrl,validateAuth,seal,open,inject,blockedHeader,b64,vaultStage} from './security.js';
 import {normalizeTags,authMode} from './admin-query.js';
 import {validQuota} from './quota.js';
@@ -68,12 +69,14 @@ async function boundedText(r){
 // Admin diagnostic only, never a machine proxy or app grant, never persists drafts or increments app usage.
 export async function testProvider(d,env,store,fetcher=fetch,requestHost=''){
  if(!d||typeof d!=='object'||Array.isArray(d))bad('form','invalid_request');
- let p,auth;
- if(d.source==='saved'){p=await savedProvider(store,d.id);auth=await savedAuth(env,p);}
+ const started=Date.now();let p,auth,config=0,credential=0;
+ const load=async id=>{const t=Date.now();try{return await savedProvider(store,id)}finally{config+=Math.max(0,Date.now()-t)}};
+ const unlock=async row=>{const t=Date.now();try{return await savedAuth(env,row)}finally{credential+=Math.max(0,Date.now()-t)}};
+ if(d.source==='saved'){p=await load(d.id);auth=await unlock(p);}
  else if(d.source==='draft'){
   p=providerInput(d.provider,{env,requestHost});
   auth=p.auth;
-  if(!auth){if(p.mode!=='edit')bad('auth','credential_required');const old=await savedProvider(store,p.id);if(p.base!==old.base)bad('base','saved_credential_target_changed');auth=await savedAuth(env,old);}
+  if(!auth){if(p.mode!=='edit')bad('auth','credential_required');const old=await load(p.id);if(p.base!==old.base)bad('base','saved_credential_target_changed');auth=await unlock(old);}
  }else bad('form','invalid_request');
  // Revalidate stored destinations too; prevent self-calls and path escape.
  let base;try{base=baseUrl(p.base,env,requestHost)}catch{bad('base','invalid_base')}
@@ -89,13 +92,15 @@ export async function testProvider(d,env,store,fetcher=fetch,requestHost=''){
  const payload=d.body??'';
  if(!text(payload,32768)||(['GET','HEAD'].includes(method)&&payload))bad('testBody','invalid_test_body');
  let target;try{target=targetUrl(base,path,params.toString());inject(auth,headers,target)}catch{bad('testPath','invalid_test_request')}
- const redact=redactor(auth),controller=new AbortController(),start=Date.now(),timer=setTimeout(()=>controller.abort(),15000);
+ const redact=redactor(auth),controller=new AbortController(),start=Date.now(),timer=setTimeout(()=>controller.abort(),15000);let head=null,t;
+ const measured=()=>timing(started,start,head??Date.now(),head??Date.now(),{config,credential});
  try{
   const res=await fetcher(target,{method,headers,body:['GET','HEAD'].includes(method)?undefined:payload||undefined,redirect:'manual',signal:controller.signal});
+  head=Date.now();t=measured();
   if(res.status>=300&&res.status<400){await res.body?.cancel();throw new AdminError('upstream_redirect_blocked',undefined,502)}
   const body=await boundedText(res),safeHeaders=[];
   for(const [k,v] of res.headers)if(['content-type','content-length','date','cache-control','retry-after','server'].includes(k)||/^x-ratelimit-[a-z-]+$/.test(k))safeHeaders.push([k,redact(v)]);
-  return {status:res.status,httpOk:res.ok,durationMs:Date.now()-start,headers:safeHeaders,...body,body:redact(body.body)};
- }catch(e){if(e instanceof AdminError)throw e;throw new AdminError(controller.signal.aborted?'upstream_timeout':'upstream_failure',undefined,502)}
+  const end=Date.now();t.body=Math.max(0,end-head);return {status:res.status,httpOk:res.ok,durationMs:Math.max(0,end-start),timing:t,headers:safeHeaders,...body,body:redact(body.body)};
+ }catch(e){const failure=e instanceof AdminError?e:new AdminError(controller.signal.aborted?'upstream_timeout':'upstream_failure',undefined,502);failure.timing=t||measured();throw failure;}
  finally{clearTimeout(timer)}
 }
