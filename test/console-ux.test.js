@@ -68,3 +68,17 @@ test('detail tabs share a stable top edge; ID and status live in basic informati
  assert.match(CONSOLE,/function detailInfo\(d\).*fieldValue\(p\?'API ID':'应用 ID',el\('code',\{\},i\.id\)\),fieldValue\('状态',status\(i\.enabled\)\)/);
  assert.match(CONSOLE,/\.drawer-body\{[^}]*scrollbar-gutter:stable/);
 });
+
+test('all fourteen-day usage charts display newest date first, including zero days',()=>{
+ const source=CONSOLE.slice(CONSOLE.indexOf('function usageChart('),CONSOLE.indexOf('\n',CONSOLE.indexOf('function usageChart(')));
+ const el=(tag,props,...children)=>({tag,props,children});
+ const chart=new Function('el','fmt',source+';return usageChart')(el,String);
+ const result=chart({today:'2026-11-29',daily:[{day:'2026-11-28',attempts:3,ok:2,failed:1}]});
+ const rows=result.children[1].children;
+ assert.equal(rows.length,14);
+ assert.deepEqual(rows.map(row=>row.children[0].children[0]),Array.from({length:14},(_,i)=>'11-'+(29-i)));
+ assert.equal(rows[0].children[2].children[0],'0');
+ assert.equal(rows[1].children[2].children[0],'3');
+ assert.match(CONSOLE,/usageChart\(u\)/);
+ assert.match(CONSOLE,/usageChart\(u,14,p\?i\.config\.dailyQuota:null\)/);
+});
