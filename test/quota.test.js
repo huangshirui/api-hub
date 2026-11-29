@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {usageDay,shiftDay,usageZone} from '../src/usage-time.js';
+import {validQuota,quotaLevel,checkQuota,mailSettings} from '../src/quota.js';
+import {APIHubStore} from '../src/store.js';
+import {providerInput} from '../src/admin-provider.js';
+import worker from '../src/index.js';
+const env={USAGE_TIME_ZONE:'Asia/Shanghai'};
+const dbStore=()=>{
+ const db=new DatabaseSync(':memory:');
+ const ctx={storage:{sql:{exec:(q,...args)=>{if(!args.length&&q.includes(';')){db.exec(q);return {toArray:()=>[]}}const stmt=db.prepare(q);return {toArray:()=>stmt.all(...args)}}},transactionSync:fn=>{db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}}};
+ return new APIHubStore(ctx,env);
+};
+test('calendar day in UTC, Shanghai and DST zones; calendar subtraction',()=>{
+ const at=Date.parse('2026-11-28T16:00:00Z');
+ assert.equal(usageDay({},at),'2026-11-28');assert.equal(usageDay(env,at),'2026-11-29');
+ assert.equal(usageDay({USAGE_TIME_ZONE:'America/Los_Angeles'},Date.parse('2026-03-08T07:59:00Z')),'2026-03-07');
+ assert.equal(usageDay({USAGE_TIME_ZONE:'America/Los_Angeles'},Date.parse('2026-03-08T08:00:00Z')),'2026-03-08');
+ assert.equal(shiftDay('2026-03-08',-1),'2026-03-07');assert.equal(usageZone({USAGE_TIME_ZONE:'bad/zone'}),'UTC');
+});
+test('optional quota validation and legacy separation',()=>{
+ const draft={id:'demo',name:'map',base:'https://example.com',enabled:true,methods:['GET'],paths:['/'],mode:'create',auth:{type:'none'}};
+ assert.equal(providerInput({...draft,dailyQuota:100}).config.dailyQuota,100);
+ assert.equal(providerInput({...draft,dailyQuota:null}).config.dailyQuota,null);
+ assert.equal(providerInput(draft).config.dailyQuota,undefined);
+ for(const n of [0,-1,1.5,'10',1000000001])assert.throws(()=>providerInput({...draft,dailyQuota:n}),e=>e.field==='dailyQuota');
+ assert.equal(quotaLevel(79,100),null);assert.equal(quotaLevel(80,100),'near');assert.equal(quotaLevel(100,100),'reached');assert.equal(validQuota(1),true);
+});
+test('real SQLite aggregation, old quota ignored, cross-app dedup, next day and clear',()=>{
+ const s=dbStore(),save=(id,config,enabled=true)=>s.run('provider_save',{id,name:id,base:'https://example.com',config:{methods:['GET'],paths:['/'],...config},cipher:'synthetic',enabled});
+ save('a',{dailyQuota:5});save('b',{limit:1,period:'day'});save('c',{dailyQuota:1},false);
+ const record=(provider,day,app)=>s.run('record_usage',{provider,day,app,ok:false});
+ for(let i=0;i<4;i++)record('a','2026-11-29','app'+i);record('b','2026-11-29','a');record('c','2026-11-29','a');
+ const claim=day=>s.run('quota_claim',{day}).items;
+ assert.equal(claim('2026-11-29')[0].level,'near');record('a','2026-11-29','x');assert.deepEqual(claim('2026-11-29'),[]);
+ s.run('quota_finish',{day:'2026-11-29',ids:['a'],status:'sent'});
+ assert.equal(s.one('SELECT status FROM quota_notifications WHERE provider=?','a').status,'sent');
+ for(let i=0;i<5;i++)record('a','2026-11-30','app');assert.equal(claim('2026-11-30')[0].level,'reached');
+ save('a',{dailyQuota:null});assert.deepEqual(claim('2026-12-01'),[]);
+ assert.equal(s.snapshot().providers.find(x=>x.id==='a').config.dailyQuota,undefined);
+});
+test('scheduled check sends only once after claim, combines items, missing config does not claim, failure recorded',async()=>{
+ const calls=[],sent=[],store=async(op,d)=>{calls.push([op,d]);return op==='quota_claim'?{items:[{id:'a',name:'A',dailyQuota:100,attempts:80,level:'near'},{id:'b',name:'B',dailyQuota:10,attempts:12,level:'reached'}]}:{ok:true}};
+ const cfg={...env,PUBLIC_BASE_URL:'https://hub.example.com',ADMIN_EMAILS:'A@example.com, b@example.com,a@example.com',EMAIL_FROM:'hub@example.com',EMAIL:{send:async x=>{sent.push(x);return {messageId:'mock'}}}};
+ assert.equal(mailSettings(cfg).to.length,2);assert.equal((await checkQuota({},store)).status,'not_configured');assert.equal(calls.length,0);
+ assert.equal((await checkQuota(cfg,store,Date.parse('2026-11-28T16:00:00Z'))).status,'sent');assert.equal(sent.length,1);assert.match(sent[0].text,/https:\/\/hub\.example\.com\/\?provider=a/);assert.match(sent[0].text,/A \(a\).*80/);assert.match(sent[0].text,/B \(b\).*12/);assert.equal(calls[0][1].day,'2026-11-29');assert.equal(calls[1][1].status,'sent');
+ assert.equal((await checkQuota({...cfg,EMAIL:{send:async()=>{throw Error('mock failure')}}},store)).status,'failed');assert.equal(calls.at(-1)[1].status,'failed');
+ let p;await worker.scheduled({}, {},{waitUntil:x=>p=x});await p;
+});
+
+test('mail sender and public URL must be explicitly configured, never guessed',async()=>{let calls=0;const store=async()=>{calls++;throw Error('unexpected claim')};const env={ADMIN_EMAILS:'admin@example.com',PUBLIC_BASE_URL:'https://hub.example.com',EMAIL:{send:async()=>{throw Error('unexpected email')}}};for(const patch of [{},{EMAIL_FROM:''},{EMAIL_FROM:'invalid'},{EMAIL_FROM:'hub@example.com',PUBLIC_BASE_URL:undefined},{EMAIL_FROM:'hub@example.com',PUBLIC_BASE_URL:'http://hub.example.com'}])assert.equal((await checkQuota({...env,...patch},store)).status,'not_configured');assert.equal(calls,0);assert.equal(mailSettings({...env,EMAIL_FROM:'alerts@example.org'}).from,'alerts@example.org');});
