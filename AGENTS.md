@@ -8,7 +8,7 @@
 
 ## Console UX / 控制台交互规范
 - Name: API Hub / API接入中心. Exactly three primary sidebar destinations: 首页、API、应用. Responsive desktop sidebar/table and mobile sidebar/card layouts.
-- Right-side responsive drawers for read-only detail, explicit edit and create. No editable detail by default; confirm discarding dirty forms. Never expose saved credentials; new application key shown once only.
+- Right-side responsive drawers for read-only detail, explicit edit and create. Detail tabs share a consistent top edge and scrollbar gutter; show ID and status only in Basic Information, not above other detail tabs. No editable detail by default; confirm discarding dirty forms. Never expose saved credentials; new application key shown once only.
 - Provider/application lists use server-side search, filters, sort and pagination; preserve query/page/scroll when navigating or closing drawers. Use shared loading, empty, error, refresh and save patterns; reflect saved/published/propagation separately.
 - Providers have optional reusable multiple classification tags (OR within tags, AND across filters); classification never affects authorization. Grants and usage live in home/detail, no extra primary menu. V0.2.2 adds admin-only diagnostic API testing in provider create/edit/detail; never a machine proxy or grant bypass, no persisted draft or app usage. Fixed configured HTTPS base and allowed methods/paths, block redirects, bounded time/body/response, redact known credentials; explicitly confirm potentially mutating methods.
 

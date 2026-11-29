@@ -60,3 +60,11 @@ test('unset quota renders no null placeholder and chart legend retains failure c
  assert.match(CONSOLE,/quotaAlerts\(d\).*?document\.createDocumentFragment\(\)/s);
  assert.match(CONSOLE,/\.legend span:nth-child\(2\):before/);
 });
+
+test('detail tabs share a stable top edge; ID and status live in basic information',()=>{
+ const render=CONSOLE.slice(CONSOLE.indexOf('function renderDrawer()'),CONSOLE.indexOf('async function rotate'));
+ assert.match(render,/if\(d\.mode==='grant'\)db\.append\(el\('div',\{class:'detail-header'\}/);
+ assert.doesNotMatch(render,/d\.tab!=='info'/);
+ assert.match(CONSOLE,/function detailInfo\(d\).*fieldValue\(p\?'API ID':'应用 ID',el\('code',\{\},i\.id\)\),fieldValue\('状态',status\(i\.enabled\)\)/);
+ assert.match(CONSOLE,/\.drawer-body\{[^}]*scrollbar-gutter:stable/);
+});
