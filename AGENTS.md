@@ -38,3 +38,5 @@
 - Run repository hygiene checks and secret scanning before every push; inspect Git history separately. Do not rewrite shared refs or rotate vault keys without an approved recovery plan.
 
 - Legacy quota recovery requires explicit operator confirmation of delivery evidence and a matching QUOTA_RECOVERY_DAY; one final attempt only. New terminal rejections and uncertain sends are excluded.
+
+- Quota email presentation: send HTML and plain text together using the native binding and fixed API Hub display name; keep runtime sender address and existing detail links, escape all dynamic HTML, cap progress width at 100% without hiding actual usage, use inline styles and presentation tables, no remote images/scripts. No change to quota, claim/retry semantics or Cron. Use synthetic fixtures; actual inbox acceptance requires production release approval.

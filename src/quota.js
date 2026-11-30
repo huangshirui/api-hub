@@ -1,4 +1,5 @@
 import {usageDay,usageZone} from './usage-time.js';
+import {quotaEmail} from './quota-email.js';
 export const MAX_DAILY_QUOTA=1000000000;
 export const validQuota=n=>Number.isSafeInteger(n)&&n>0&&n<=MAX_DAILY_QUOTA;
 export const quotaLevel=(used,quota)=>validQuota(quota)&&used>=quota?'reached':validQuota(quota)&&used*5>=quota*4?'near':null;
@@ -38,8 +39,7 @@ export async function checkQuota(env,store,now=Date.now()){
  if(!items.length)return {status:'idle'};
  let status='uncertain',retry=false;
  try{
-  const lines=items.map(x=>x.name+' ('+x.id+')：'+x.attempts+' / '+x.dailyQuota+' 次，'+(x.attempts/x.dailyQuota*100).toFixed(1)+'%，'+(x.level==='reached'?'已达到额度':'接近额度')+'\n'+origin+'/?provider='+encodeURIComponent(x.id));
-  const result=await env.EMAIL.send({from:mail.from,to:mail.to,subject:'[API Hub] 每日额度提醒',text:['统计日：'+day+' · '+zone,...lines,'仅统计 API Hub 应用实际发起的上游请求，包含失败；参考额度不会限制调用。'].join('\n')});
+  const result=await env.EMAIL.send({from:{email:mail.from,name:'API Hub'},to:mail.to,...quotaEmail({items,day,zone,origin})});
   status=typeof result?.messageId==='string'&&result.messageId?'sent':'uncertain';
  }catch(e){const f=mailError(e);retry=f.retry;status=f.uncertain?'uncertain':'failed';console.warn('api_hub_quota_email_failed',f.code)}
  await store('quota_finish',{day,ids:items.map(x=>x.id),status,retry});
